@@ -474,9 +474,11 @@ func CrossEntropy(a, b Series, window int) (e float64) {
 	return e
 }
 
-// Kendall returns Kendall's tau correlation coefficient between series a and b
-// over the most recent length bars. This is a rank-based correlation measure
-// that counts concordant and discordant pairs.
+// Kendall returns Kendall's tau-b correlation coefficient between series a and
+// b over the most recent length bars. This is a rank-based correlation measure
+// that counts concordant and discordant pairs. Tied pairs are excluded from the
+// numerator and accounted for in the denominator (tau-b), so identical constant
+// series yield 0 rather than a spurious -1.
 func Kendall(a, b Series, length int) float64 {
 	if a.Length() < length {
 		length = a.Length()
@@ -486,18 +488,31 @@ func Kendall(a, b Series, length int) float64 {
 	}
 	aRanks := Rank(a, length)
 	bRanks := Rank(b, length)
-	concordant, discordant := 0, 0
+	concordant, discordant, tieA, tieB := 0, 0, 0, 0
 	for i := 0; i < length; i++ {
 		for j := i + 1; j < length; j++ {
-			value := (aRanks.Last(i) - aRanks.Last(j)) * (bRanks.Last(i) - bRanks.Last(j))
+			aDiff := aRanks.Last(i) - aRanks.Last(j)
+			bDiff := bRanks.Last(i) - bRanks.Last(j)
+			value := aDiff * bDiff
 			if value > 0 {
 				concordant++
-			} else {
+			} else if value < 0 {
 				discordant++
+			}
+			if aDiff == 0 {
+				tieA++
+			}
+			if bDiff == 0 {
+				tieB++
 			}
 		}
 	}
-	return float64(concordant-discordant) * 2.0 / float64(length*(length-1))
+	n0 := float64(length*(length-1)) / 2.0
+	den := math.Sqrt((n0 - float64(tieA)) * (n0 - float64(tieB)))
+	if den == 0 {
+		return 0.0
+	}
+	return float64(concordant-discordant) / den
 }
 
 // Spearman returns Spearman's rank correlation coefficient between series a and b
